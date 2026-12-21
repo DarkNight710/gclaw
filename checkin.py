@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 ENV_PUSH_KEY = "PUSHDEER_SENDKEY"
 ENV_COOKIES = "GLADOS_COOKIES"
 ENV_EXCHANGE_PLAN = "GLADOS_EXCHANGE_PLAN"
+ENV_PROXY = "GLADOS_PROXY"  # 代理地址，格式: http://user:pass@host:port
 
 # API URLs (GLaDOS 已更换域名为 glados.space)
 CHECKIN_URL = "https://glados.space/api/user/checkin"
@@ -96,20 +97,39 @@ def load_config() -> Tuple[str, List[str], str]:
     logger.info(f"当前 {ENV_PUSH_KEY} {'已设置' if push_key_env else '未设置'}。")
     logger.info(f"当前 {ENV_EXCHANGE_PLAN}: {exchange_plan}。")
 
+    # 代理配置
+    proxy_url = os.environ.get(ENV_PROXY)
+    if proxy_url:
+        # 隐藏密码
+        safe_proxy = proxy_url.replace(proxy_url.split('@')[0].split(':')[1], '***') if '@' in proxy_url else proxy_url
+        logger.info(f"当前 {ENV_PROXY}: {safe_proxy}")
+    else:
+        logger.info(f"当前 {ENV_PROXY}: 未设置（直连）")
+
     return push_key, cookies_list, exchange_plan
 
 
 def make_request(url: str, method: str, headers: Dict[str, str], data: Optional[Dict] = None, cookies: str = "", max_retries: int = 3) -> Optional[requests.Response]:
-    """发送 HTTP 请求，支持重试机制"""
+    """发送 HTTP 请求，支持重试机制和代理"""
     session_headers = headers.copy()
     session_headers['cookie'] = cookies
+
+    # 读取代理配置
+    proxy_url = os.environ.get(ENV_PROXY)
+    proxies = None
+    if proxy_url:
+        proxies = {
+            'http': proxy_url,
+            'https': proxy_url
+        }
+        logger.debug(f"使用代理: {proxy_url}")
 
     for attempt in range(max_retries):
         try:
             if method.upper() == 'POST':
-                response = requests.post(url, headers=session_headers, data=json.dumps(data) if data else None, timeout=30)
+                response = requests.post(url, headers=session_headers, data=json.dumps(data) if data else None, timeout=30, proxies=proxies)
             elif method.upper() == 'GET':
-                response = requests.get(url, headers=session_headers, timeout=30)
+                response = requests.get(url, headers=session_headers, timeout=30, proxies=proxies)
             else:
                 logger.error(f"不支持的 HTTP 方法: {method}")
                 return None
